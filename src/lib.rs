@@ -41,7 +41,7 @@ pub fn guess(xdr_base64: String) -> Vec<String> {
     // Limit decoding attempts to within the maximum length of the known input
     // and the maximum supported depth of XDR structures.
     let limits = Limits {
-        len: decoded_max_len,
+        len: decoded_max_len as u64,
         depth: XDR_MAX_DEPTH,
     };
 
@@ -67,7 +67,7 @@ pub fn decode_stream(type_variant: String, xdr_base64: String) -> Result<Vec<Str
     // Limit decoding attempts to within the maximum length of the known input
     // and the maximum supported depth of XDR structures.
     let limits = Limits {
-        len: decoded_max_len,
+        len: decoded_max_len as u64,
         depth: XDR_MAX_DEPTH,
     };
     let mut cursor = Limited::new(Cursor::new(xdr_base64.as_bytes()), limits);
@@ -99,7 +99,7 @@ pub fn decode(type_variant: String, xdr_base64: String) -> Result<String, String
     // Limit decoding attempts to within the maximum length of the known input
     // and the maximum supported depth of XDR structures.
     let limits = Limits {
-        len: decoded_max_len,
+        len: decoded_max_len as u64,
         depth: XDR_MAX_DEPTH,
     };
 

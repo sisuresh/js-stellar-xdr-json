@@ -1,7 +1,10 @@
 //! Test suite for the Web and headless browsers.
 
 use stellar_xdr::{
-    Int128Parts, Int256Parts, Limits, ScVal, ScVec, UInt128Parts, UInt256Parts, VecM, WriteXdr,
+    Ed25519KeyedSignature, FeeBumpTransaction, FeeBumpTransactionExt, FeeBumpTransactionInnerTx,
+    FeeBumpTransactionV2Envelope, Int128Parts, Int256Parts, Limits, ReadXdr, ScVal, ScVec,
+    TransactionEnvelope, TransactionSignature, TransactionV1Envelope, TransactionV2Envelope,
+    UInt128Parts, UInt256Parts, VecM, WriteXdr,
 };
 
 #[cfg(target_arch = "wasm32")]
@@ -399,10 +402,15 @@ fn list_of_types() {
             "Transaction",
             "TransactionExt",
             "TransactionV1Envelope",
+            "TransactionSignatureType",
+            "Ed25519KeyedSignature",
+            "TransactionSignature",
+            "TransactionV2Envelope",
             "FeeBumpTransaction",
             "FeeBumpTransactionInnerTx",
             "FeeBumpTransactionExt",
             "FeeBumpTransactionEnvelope",
+            "FeeBumpTransactionV2Envelope",
             "TransactionEnvelope",
             "TransactionSignaturePayload",
             "TransactionSignaturePayloadTaggedTransaction",
@@ -483,10 +491,6 @@ fn list_of_types() {
             "TransactionResultExt",
             "Hash",
             "Uint256",
-            "Uint32",
-            "Int32",
-            "Uint64",
-            "Int64",
             "TimePoint",
             "Duration",
             "TimePointMs",
@@ -827,4 +831,68 @@ fn decode_int128_parts_min_boundary() {
         stellar_xdr_json::decode("Int128Parts".to_string(), xdr),
         Ok("\"-170141183460469231731687303715884105728\"".to_string()),
     );
+}
+
+fn keyed_signatures() -> VecM<TransactionSignature, 20> {
+    vec![TransactionSignature::Ed25519(Ed25519KeyedSignature {
+        ed25519: stellar_xdr::Uint256([1; 32]),
+        signature: [2; 64],
+    })]
+    .try_into()
+    .unwrap()
+}
+
+fn v1_envelope() -> TransactionV1Envelope {
+    match TransactionEnvelope::from_xdr_base64(TX_ENV_XDR, Limits::none()).unwrap() {
+        TransactionEnvelope::Tx(v1) => v1,
+        _ => unreachable!(),
+    }
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+#[test]
+fn decode_tx_v2_envelope() {
+    let env = TransactionEnvelope::TxV2(TransactionV2Envelope {
+        tx: v1_envelope().tx,
+        signatures: keyed_signatures(),
+    });
+    let xdr = env.to_xdr_base64(Limits::none()).unwrap();
+    let json = stellar_xdr_json::decode("TransactionEnvelope".to_string(), xdr.clone()).unwrap();
+    assert!(json.starts_with("{\"tx_v2\":"), "{json}");
+    assert!(json.contains(&"01".repeat(32)), "{json}");
+    assert!(json.contains(&"02".repeat(64)), "{json}");
+    assert!(stellar_xdr_json::guess(xdr).contains(&"TransactionEnvelope".to_string()));
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+#[test]
+fn decode_fee_bump_v2_envelope() {
+    let inners = [
+        (
+            FeeBumpTransactionInnerTx::Tx(v1_envelope()),
+            "\"tx\":{\"tx\"",
+        ),
+        (
+            FeeBumpTransactionInnerTx::TxV2(TransactionV2Envelope {
+                tx: v1_envelope().tx,
+                signatures: keyed_signatures(),
+            }),
+            "\"tx_v2\":{\"tx\"",
+        ),
+    ];
+    for (inner_tx, expected) in inners {
+        let env = TransactionEnvelope::TxFeeBumpV2(FeeBumpTransactionV2Envelope {
+            tx: FeeBumpTransaction {
+                fee_source: v1_envelope().tx.source_account,
+                fee: 200,
+                inner_tx,
+                ext: FeeBumpTransactionExt::V0,
+            },
+            signatures: keyed_signatures(),
+        });
+        let xdr = env.to_xdr_base64(Limits::none()).unwrap();
+        let json = stellar_xdr_json::decode("TransactionEnvelope".to_string(), xdr).unwrap();
+        assert!(json.starts_with("{\"tx_fee_bump_v2\":"), "{json}");
+        assert!(json.contains(expected), "{json}");
+    }
 }
