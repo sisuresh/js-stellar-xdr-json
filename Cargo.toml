@@ -23,8 +23,8 @@ console_error_panic_hook = { version = "0.1.7", optional = true }
 
 [dependencies.stellar-xdr]
 git = "https://github.com/sisuresh/rs-stellar-xdr"
-rev = "44b4fc05c5ff6b502b5f44bc2ceafb74351aa642"
-features = ["std", "cap_0091_keyed_signatures", "base64", "serde", "serde_json", "schemars", "type_enum"]
+rev = "ba01346d928b13cfe551cc406519e5f5c064bf8e"
+features = ["std", "cap_0091_keyed_signatures", "cap_0092_ml_dsa_signatures", "base64", "serde", "serde_json", "schemars", "type_enum"]
 
 [dev-dependencies]
 wasm-bindgen-test = "0.3.34"

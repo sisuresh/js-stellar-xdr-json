@@ -2,9 +2,11 @@
 
 use stellar_xdr::{
     Ed25519KeyedSignature, FeeBumpTransaction, FeeBumpTransactionExt, FeeBumpTransactionInnerTx,
-    FeeBumpTransactionV2Envelope, Int128Parts, Int256Parts, Limits, ReadXdr, ScVal, ScVec,
-    TransactionEnvelope, TransactionSignature, TransactionV1Envelope, TransactionV2Envelope,
-    UInt128Parts, UInt256Parts, VecM, WriteXdr,
+    FeeBumpTransactionV2Envelope, Hash, Int128Parts, Int256Parts, LedgerEntryData, Limits,
+    MlDsa65Signature, MlDsaKeyEntry, MlDsaKeyEntryExt, Operation, OperationBody, ReadXdr,
+    RegisterMlDsaKeyOp, ScVal, ScVec, SignatureScope, SignerKey, TransactionEnvelope,
+    TransactionSignature, TransactionV1Envelope, TransactionV2Envelope, UInt128Parts, UInt256Parts,
+    VecM, WriteXdr,
 };
 
 #[cfg(target_arch = "wasm32")]
@@ -195,6 +197,8 @@ fn list_of_types() {
             "ContractCodeEntryExt",
             "ContractCodeEntryV1",
             "TtlEntry",
+            "MlDsaKeyEntry",
+            "MlDsaKeyEntryExt",
             "LedgerEntryExtensionV1",
             "LedgerEntryExtensionV1Ext",
             "LedgerEntry",
@@ -211,6 +215,7 @@ fn list_of_types() {
             "LedgerKeyContractCode",
             "LedgerKeyConfigSetting",
             "LedgerKeyTtl",
+            "LedgerKeyMlDsaKey",
             "EnvelopeType",
             "BucketListType",
             "BucketEntryType",
@@ -376,14 +381,17 @@ fn list_of_types() {
             "InvokeHostFunctionOp",
             "ExtendFootprintTtlOp",
             "RestoreFootprintOp",
+            "RegisterMlDsaKeyOp",
             "Operation",
             "OperationBody",
+            "SignatureScope",
             "HashIdPreimage",
             "HashIdPreimageOperationId",
             "HashIdPreimageRevokeId",
             "HashIdPreimageContractId",
             "HashIdPreimageSorobanAuthorization",
             "HashIdPreimageSorobanAuthorizationWithAddress",
+            "HashIdPreimageScopedTxSignature",
             "MemoType",
             "Memo",
             "TimeBounds",
@@ -404,6 +412,7 @@ fn list_of_types() {
             "TransactionV1Envelope",
             "TransactionSignatureType",
             "Ed25519KeyedSignature",
+            "MlDsa65Signature",
             "TransactionSignature",
             "TransactionV2Envelope",
             "FeeBumpTransaction",
@@ -478,6 +487,8 @@ fn list_of_types() {
             "ExtendFootprintTtlResult",
             "RestoreFootprintResultCode",
             "RestoreFootprintResult",
+            "RegisterMlDsaKeyResultCode",
+            "RegisterMlDsaKeyResult",
             "OperationResultCode",
             "OperationResult",
             "OperationResultTr",
@@ -895,4 +906,86 @@ fn decode_fee_bump_v2_envelope() {
         assert!(json.starts_with("{\"tx_fee_bump_v2\":"), "{json}");
         assert!(json.contains(expected), "{json}");
     }
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+#[test]
+fn decode_tx_v2_ml_dsa_signature() {
+    let mut scope = [0u8; 16];
+    scope[0] = 0x81;
+    let env = TransactionEnvelope::TxV2(TransactionV2Envelope {
+        tx: v1_envelope().tx,
+        signatures: vec![TransactionSignature::MlDsa65(MlDsa65Signature {
+            key_id: Hash([3; 32]),
+            scope: SignatureScope(scope),
+            signature: [4; 3309],
+        })]
+        .try_into()
+        .unwrap(),
+    });
+    let xdr = env.to_xdr_base64(Limits::none()).unwrap();
+    let json = stellar_xdr_json::decode("TransactionEnvelope".to_string(), xdr.clone()).unwrap();
+    assert!(json.contains("ml_dsa65"), "{json}");
+    assert!(json.contains(&"03".repeat(32)), "{json}");
+    assert!(json.contains(&"04".repeat(3309)), "{json}");
+    assert!(json.contains(&format!("81{}", "00".repeat(15))), "{json}");
+    assert_eq!(
+        stellar_xdr_json::encode("TransactionEnvelope".to_string(), json),
+        Ok(xdr)
+    );
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+#[test]
+fn decode_ml_dsa_key_entry() {
+    let data = LedgerEntryData::MlDsaKey(MlDsaKeyEntry {
+        key_id: Hash([5; 32]),
+        public_key: [6; 1952],
+        ext: MlDsaKeyEntryExt::V0,
+    });
+    let xdr = data.to_xdr_base64(Limits::none()).unwrap();
+    let json = stellar_xdr_json::decode("LedgerEntryData".to_string(), xdr.clone()).unwrap();
+    assert!(json.starts_with("{\"ml_dsa_key\":"), "{json}");
+    assert!(json.contains(&"06".repeat(1952)), "{json}");
+    assert_eq!(
+        stellar_xdr_json::encode("LedgerEntryData".to_string(), json),
+        Ok(xdr)
+    );
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+#[test]
+fn decode_register_ml_dsa_key_op() {
+    let op = Operation {
+        source_account: None,
+        body: OperationBody::RegisterMlDsaKey(RegisterMlDsaKeyOp {
+            public_key: [7; 1952],
+        }),
+    };
+    let xdr = op.to_xdr_base64(Limits::none()).unwrap();
+    let json = stellar_xdr_json::decode("Operation".to_string(), xdr.clone()).unwrap();
+    assert!(json.contains("register_ml_dsa_key"), "{json}");
+    assert!(json.contains(&"07".repeat(1952)), "{json}");
+    assert_eq!(
+        stellar_xdr_json::encode("Operation".to_string(), json),
+        Ok(xdr)
+    );
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+#[test]
+fn decode_signer_key_ml_dsa() {
+    let key = SignerKey::MlDsa65(Hash(core::array::from_fn(|i| i as u8)));
+    let xdr = key.to_xdr_base64(Limits::none()).unwrap();
+    assert_eq!(
+        stellar_xdr_json::decode("SignerKey".to_string(), xdr.clone()),
+        Ok("\"RAAACAQDAQCQMBYIBEFAWDANBYHRAEISCMKBKFQXDAMRUGY4DUPB7GJ2\"".to_string())
+    );
+    assert_eq!(
+        stellar_xdr_json::encode(
+            "SignerKey".to_string(),
+            "\"RAAACAQDAQCQMBYIBEFAWDANBYHRAEISCMKBKFQXDAMRUGY4DUPB7GJ2\"".to_string()
+        ),
+        Ok(xdr)
+    );
 }
